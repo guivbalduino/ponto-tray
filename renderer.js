@@ -153,6 +153,19 @@
     return String(h).padStart(2, '0') + ':' + String(m).padStart(2, '0');
   }
 
+  function minutesToClockHM(min) {
+    const total = ((min % 1440) + 1440) % 1440;
+    const h = Math.floor(total / 60);
+    const m = total % 60;
+    return String(h).padStart(2, '0') + ':' + String(m).padStart(2, '0');
+  }
+
+  function addMinutesToTimeStr(hhmm, delta) {
+    const base = parseTimeToMinutes(hhmm);
+    const baseMin = base !== null ? base : parseTimeToMinutes(nowHHMM());
+    return minutesToClockHM(baseMin + delta);
+  }
+
   function toLocalDateStr(d) {
     const y = d.getFullYear();
     const m = String(d.getMonth() + 1).padStart(2, '0');
@@ -1219,24 +1232,28 @@
       setButtonState(els.btnEntrada, els.timeEntrada, !!els.timeEntrada.value);
       await saveCurrentPonto();
       calculateSummary();
+      renderSugestoesHorarios();
     });
     els.timeSaidaAlmoco.addEventListener('change', async () => {
       setStatus(els.statusSaidaAlmoco, !!els.timeSaidaAlmoco.value);
       setButtonState(els.btnSaidaAlmoco, els.timeSaidaAlmoco, !!els.timeSaidaAlmoco.value);
       await saveCurrentPonto();
       calculateSummary();
+      renderSugestoesHorarios();
     });
     els.timeVoltaAlmoco.addEventListener('change', async () => {
       setStatus(els.statusVoltaAlmoco, !!els.timeVoltaAlmoco.value);
       setButtonState(els.btnVoltaAlmoco, els.timeVoltaAlmoco, !!els.timeVoltaAlmoco.value);
       await saveCurrentPonto();
       calculateSummary();
+      renderSugestoesHorarios();
     });
     els.timeSaida.addEventListener('change', async () => {
       setStatus(els.statusSaida, !!els.timeSaida.value);
       setButtonState(els.btnSaida, els.timeSaida, !!els.timeSaida.value);
       await saveCurrentPonto();
       calculateSummary();
+      renderSugestoesHorarios();
     });
 
     for (const slot of slotsSugestao) {
@@ -1249,6 +1266,19 @@
         renderSugestoesHorarios();
       });
     }
+
+    document.querySelectorAll('.inc-row').forEach((row) => {
+      row.addEventListener('click', (ev) => {
+        const btn = ev.target.closest('.inc-btn');
+        if (!btn) return;
+        const input = document.getElementById(row.dataset.target);
+        if (!input) return;
+        const delta = Number(btn.dataset.delta) || 0;
+        input.value = addMinutesToTimeStr(input.value, delta);
+        input.dispatchEvent(new Event('change', { bubbles: true }));
+        renderSugestoesHorarios();
+      });
+    });
 
     let obsTimer = null;
     els.observacao.addEventListener('input', () => {

@@ -349,6 +349,36 @@ select {
     font-size: 0.5625rem;
   }
 
+  /* Botões de acréscimo rápido (+5m/+15m/+30m) nos campos de horário. */
+  .inc-row {
+    display: flex;
+    gap: 0.25rem;
+  }
+  .inc-btn {
+    flex: 1;
+    padding: 0.0625rem 0.25rem;
+    border: 1px solid var(--line);
+    border-radius: 0.375rem;
+    background-color: color-mix(in oklab, var(--color-slate-800) 45%, transparent);
+    color: var(--color-slate-400);
+    font-size: 0.625rem;
+    line-height: 1.1rem;
+    font-variant-numeric: tabular-nums;
+    cursor: pointer;
+    transition:
+      border-color 0.15s ease,
+      color 0.15s ease,
+      background-color 0.15s ease;
+  }
+  .inc-btn:hover {
+    border-color: var(--color-brand-400);
+    color: var(--color-brand-300);
+    background-color: color-mix(in oklab, var(--color-slate-800) 70%, transparent);
+  }
+  .inc-btn:active {
+    transform: translateY(1px);
+  }
+
   .btn-action {
     transition:
       transform 0.15s ease,
