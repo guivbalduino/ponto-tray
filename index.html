@@ -21,7 +21,7 @@
           <div
             id="syncIndicator"
             class="hidden flex w-8 h-8 items-center justify-center text-brand-300"
-            title="Sincronizando com a nuvem..."
+            title="Sincronizando…"
             role="status"
             aria-label="Sincronizando"
           >
@@ -208,11 +208,11 @@
       </div>
 
       <!-- Main Content -->
-      <div class="day-layout flex-1 overflow-y-auto p-4 space-y-4 min-h-0">
+      <div id="dayView" class="day-layout flex-1 overflow-y-auto p-4 space-y-4 min-h-0">
         <!-- Autocomplete -->
         <button
           id="btnAutoPreenche"
-          class="btn-action w-full py-2.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 active:bg-indigo-600 text-white font-semibold text-sm"
+          class="btn-action w-full py-2.5 rounded-lg bg-brand-600 hover:bg-brand-500 active:bg-brand-600 text-white font-semibold text-sm"
         >
           Autocomplete (preencher horários vazios)
         </button>
@@ -387,7 +387,10 @@
 
         <!-- Observação -->
         <div class="card rounded-xl p-4 space-y-2">
-          <span class="section-title">Observação</span>
+          <div class="flex items-center justify-between gap-2">
+            <span class="section-title">Observação</span>
+            <span id="obsSaved" class="text-[10px] font-semibold text-emerald-400/90 opacity-0 transition-opacity duration-200" aria-live="polite">Salvo</span>
+          </div>
           <textarea
             id="observacao"
             rows="2"
@@ -398,16 +401,23 @@
       </div>
 
       <!-- Tela Separada: Resumo do Mês -->
-      <div id="screenMes" class="screen hidden absolute inset-0 z-50 flex flex-col">
+      <div
+        id="screenMes"
+        class="screen hidden absolute inset-0 z-50 flex flex-col"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="mesScreenTitle"
+        aria-hidden="true"
+      >
         <div class="titlebar flex items-center justify-between px-4 py-3">
           <div class="flex items-center gap-2">
-            <span class="text-sm font-semibold text-slate-300 tracking-wide">Resumo do Mês</span>
+            <span id="mesScreenTitle" class="text-sm font-semibold text-slate-300 tracking-wide">Resumo do Mês</span>
             <select id="mesSelect" class="field text-sm"></select>
           </div>
           <div class="flex items-center gap-2">
             <button
               id="btnAutoPreencheMes"
-              class="px-2.5 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-500 active:bg-indigo-600 transition text-xs font-semibold text-white"
+              class="px-2.5 py-1 rounded-lg bg-brand-600 hover:bg-brand-500 active:bg-brand-600 transition text-xs font-semibold text-white"
               title="Preenche todos os dias úteis do mês com os horários padrão"
             >
               Autocomplete mês
@@ -424,7 +434,7 @@
             </button>
           </div>
         </div>
-        <div class="flex-1 overflow-y-auto p-4 min-h-0 space-y-4">
+        <div id="mesBody" class="flex-1 overflow-y-auto p-4 min-h-0 space-y-4">
           <div class="grid grid-cols-3 gap-3 text-center">
             <div class="card rounded-xl p-3">
               <div class="label mb-1">Horas</div>
@@ -440,7 +450,10 @@
             </div>
           </div>
           <div class="card rounded-xl p-4">
-            <div class="section-title mb-2">Dias do Mês</div>
+            <div class="flex items-center justify-between gap-2 mb-2">
+              <div class="section-title">Dias do Mês</div>
+              <div id="mesAutoProgress" class="hidden text-[11px] text-brand-300 font-medium" aria-live="polite"></div>
+            </div>
             <div class="mes-row label text-slate-600 mb-1">
               <span class="col-span-2">Dia · Apontamentos (E · SAl · VAl · S)</span>
               <span class="text-right">Trab</span>
@@ -453,9 +466,16 @@
       </div>
 
       <!-- Tela Separada: Configurações -->
-      <div id="screenConfig" class="screen hidden absolute inset-0 z-50 flex flex-col">
+      <div
+        id="screenConfig"
+        class="screen hidden absolute inset-0 z-50 flex flex-col"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="configScreenTitle"
+        aria-hidden="true"
+      >
         <div class="titlebar flex items-center justify-between px-4 py-3">
-          <span class="text-sm font-semibold text-slate-300 tracking-wide">Configurações</span>
+          <span id="configScreenTitle" class="text-sm font-semibold text-slate-300 tracking-wide">Configurações</span>
           <div class="flex items-center gap-1">
             <button
               id="btnSalvarConfig"
@@ -609,7 +629,7 @@
               class="field w-full text-xs font-mono"
               autocomplete="off"
             />
-            <div id="cloudStatus" class="text-xs text-slate-500">Nao configurado</div>
+            <div id="cloudStatus" class="text-xs text-slate-500">Não configurado</div>
             <div class="flex items-center gap-2">
               <button
                 id="btnCloudSalvar"
@@ -654,6 +674,40 @@
         </div>
       </div>
     </div>
+
+    <div id="toastHost" class="toast-host" aria-live="polite" aria-relevant="additions"></div>
+
+    <div
+      id="confirmDialog"
+      class="confirm-overlay hidden"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="confirmTitle"
+      aria-describedby="confirmMessage"
+      aria-hidden="true"
+    >
+      <div class="confirm-card">
+        <h3 id="confirmTitle" class="text-sm font-semibold text-slate-100">Confirmar</h3>
+        <p id="confirmMessage" class="text-xs text-slate-400 leading-relaxed"></p>
+        <div class="flex items-center justify-end gap-2 pt-1">
+          <button
+            id="confirmCancel"
+            type="button"
+            class="px-3 py-1.5 rounded-lg bg-slate-700 hover:bg-slate-600 active:bg-slate-700 transition text-xs font-semibold text-slate-200"
+          >
+            Cancelar
+          </button>
+          <button
+            id="confirmOk"
+            type="button"
+            class="px-3 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-500 active:bg-rose-600 transition text-xs font-semibold text-white"
+          >
+            Confirmar
+          </button>
+        </div>
+      </div>
+    </div>
+
     <script src="renderer.js"></script>
   </body>
 </html>

@@ -234,7 +234,7 @@ function StartApp() {
         connectionTimeoutMillis: 10000,
       });
       client.on('error', (e) => {
-        console.warn('Erro na conexao com a nuvem:', e.message);
+        console.warn('Erro na conexão com a nuvem:', e.message);
         closeCloud();
       });
       await client.connect();
@@ -262,7 +262,7 @@ function StartApp() {
   async function cloudEnviarPonto(p) {
     try {
       const client = await cloudPreparar();
-      if (!client) return { ok: false, erro: 'nuvem nao configurada' };
+      if (!client) return { ok: false, erro: 'nuvem não configurada' };
       await client.query(
         `INSERT INTO pontos (data, entrada, saida_almoco, volta_almoco, saida, observacao)
          VALUES ($1,$2,$3,$4,$5,$6)
@@ -302,7 +302,7 @@ function StartApp() {
   async function cloudSincronizar() {
     try {
       const client = await cloudPreparar();
-      if (!client) return { ok: false, erro: 'nuvem nao configurada' };
+      if (!client) return { ok: false, erro: 'nuvem não configurada' };
       openDatabase();
 
       const locais = db.prepare('SELECT * FROM pontos ORDER BY data ASC').all();
@@ -344,7 +344,7 @@ function StartApp() {
       }
       return { ok: true, enviados: locais.length, importados };
     } catch (e) {
-      console.warn('Falha na sincronizacao:', e.message);
+      console.warn('Falha na sincronização:', e.message);
       return { ok: false, erro: e.message };
     }
   }
@@ -821,15 +821,15 @@ function StartApp() {
     ipcMain.handle('cloud:salvar', async (_, connString) => {
       try {
         const conn = String(connString || '').trim();
-        if (!conn) return { ok: false, erro: 'Cole a string de conexao do Supabase.' };
+        if (!conn) return { ok: false, erro: 'Cole a string de conexão do Supabase.' };
         if (!/^postgres(ql)?:\/\//i.test(conn)) {
-          return { ok: false, erro: 'A string deve comecar com postgresql://' };
+          return { ok: false, erro: 'A string deve começar com postgresql://' };
         }
         setConfig(CLOUD_KEY, cloudCriptografar(conn));
         closeCloud();
         const status = await cloudStatus();
         if (!status.conectado) {
-          return { ok: false, erro: status.erro || 'Nao foi possivel conectar com essa string.' };
+          return { ok: false, erro: status.erro || 'Não foi possível conectar com essa string.' };
         }
         await cloudPreparar();
         return { ok: true };

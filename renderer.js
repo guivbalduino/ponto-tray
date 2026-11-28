@@ -35,11 +35,15 @@
     saldoAcumuladoDias: $('#saldoAcumuladoDias'),
     jornadaDiaria: $('#jornadaDiaria'),
     observacao: $('#observacao'),
+    obsSaved: $('#obsSaved'),
+    dayView: $('#dayView'),
     mesSelect: $('#mesSelect'),
     mesHoras: $('#mesHoras'),
     mesAlmoco: $('#mesAlmoco'),
     mesSaldo: $('#mesSaldo'),
     mesTabela: $('#mesTabela'),
+    mesBody: $('#mesBody'),
+    mesAutoProgress: $('#mesAutoProgress'),
     mesTituloStrip: $('#mesTituloStrip'),
     mesHorasStrip: $('#mesHorasStrip'),
     mesSaldoStrip: $('#mesSaldoStrip'),
@@ -51,6 +55,12 @@
     screenConfig: $('#screenConfig'),
     btnCloseConfig: $('#btnCloseConfig'),
     btnSalvarConfig: $('#btnSalvarConfig'),
+    toastHost: $('#toastHost'),
+    confirmDialog: $('#confirmDialog'),
+    confirmTitle: $('#confirmTitle'),
+    confirmMessage: $('#confirmMessage'),
+    confirmOk: $('#confirmOk'),
+    confirmCancel: $('#confirmCancel'),
     configJornada: $('#configJornada'),
     configDataInicio: $('#configDataInicio'),
     configCloseBehavior: $('#configCloseBehavior'),
@@ -98,6 +108,12 @@
   let configSavedDataInicio = '';
   let configSavedClose = 'perguntar';
   let configSavedAuto = { entrada: '', saida_almoco: '', volta_almoco: '', saida: '' };
+  let mesHighlightDias = new Set();
+  let mesHighlightTimer = null;
+  let overlayFocusBefore = null;
+  let activeOverlay = null;
+  let confirmResolver = null;
+  let obsSavedTimer = null;
   let autoPadrao = { entrada: '08:00', saida_almoco: '12:00', volta_almoco: '13:00', saida: '17:00' };
 
   const slotsSugestao = [
@@ -202,6 +218,116 @@
     console.error(`[${contexto}]`, e);
   }
 
+  function showToast(mensagem, tipo) {
+    if (!els.toastHost || !mensagem) return;
+    const el = document.createElement('div');
+    el.className = 'toast toast-' + (tipo === 'ok' || tipo === 'err' || tipo === 'info' ? tipo : 'info');
+    el.textContent = mensagem;
+    els.toastHost.appendChild(el);
+    requestAnimationFrame(() => el.classList.add('is-in'));
+    setTimeout(() => {
+      el.classList.remove('is-in');
+      setTimeout(() => el.remove(), 200);
+    }, 3200);
+  }
+
+  function getFocusable(container) {
+    if (!container) return [];
+    return Array.from(
+      container.querySelectorAll(
+        'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
+      ),
+    ).filter((el) => !el.closest('.hidden') && el.getClientRects().length > 0);
+  }
+
+  function setBackgroundAriaHidden(hidden) {
+    const root = document.getElementById('appRoot');
+    if (!root) return;
+    for (const child of root.children) {
+      if (child === els.screenMes || child === els.screenConfig) continue;
+      if (hidden) child.setAttribute('aria-hidden', 'true');
+      else child.removeAttribute('aria-hidden');
+    }
+  }
+
+  function openOverlay(screen) {
+    if (!screen) return;
+    overlayFocusBefore = document.activeElement;
+    activeOverlay = screen;
+    screen.classList.remove('hidden');
+    screen.setAttribute('aria-hidden', 'false');
+    setBackgroundAriaHidden(true);
+    const focusables = getFocusable(screen);
+    const target = focusables[0] || screen;
+    setTimeout(() => target.focus(), 0);
+  }
+
+  function closeOverlay(screen) {
+    if (!screen) return;
+    screen.classList.add('hidden');
+    screen.setAttribute('aria-hidden', 'true');
+    if (activeOverlay === screen) activeOverlay = null;
+    const otherOpen =
+      (els.screenMes && !els.screenMes.classList.contains('hidden')) ||
+      (els.screenConfig && !els.screenConfig.classList.contains('hidden'));
+    if (!otherOpen) setBackgroundAriaHidden(false);
+    if (overlayFocusBefore && typeof overlayFocusBefore.focus === 'function') {
+      overlayFocusBefore.focus();
+    }
+    overlayFocusBefore = null;
+  }
+
+  function confirmAction(mensagem, opts) {
+    const options = opts || {};
+    return new Promise((resolve) => {
+      if (!els.confirmDialog) {
+        resolve(window.confirm(mensagem));
+        return;
+      }
+      if (confirmResolver) {
+        confirmResolver(false);
+        confirmResolver = null;
+      }
+      confirmResolver = resolve;
+      if (els.confirmTitle) els.confirmTitle.textContent = options.title || 'Confirmar';
+      if (els.confirmMessage) els.confirmMessage.textContent = mensagem;
+      if (els.confirmOk) {
+        els.confirmOk.textContent = options.okLabel || 'Confirmar';
+        els.confirmOk.className =
+          'px-3 py-1.5 rounded-lg transition text-xs font-semibold text-white ' +
+          (options.danger === false
+            ? 'bg-brand-600 hover:bg-brand-500 active:bg-brand-600'
+            : 'bg-rose-600 hover:bg-rose-500 active:bg-rose-600');
+      }
+      els.confirmDialog.classList.remove('hidden');
+      els.confirmDialog.setAttribute('aria-hidden', 'false');
+      setTimeout(() => {
+        if (els.confirmCancel) els.confirmCancel.focus();
+      }, 0);
+    });
+  }
+
+  function finishConfirm(result) {
+    if (els.confirmDialog) {
+      els.confirmDialog.classList.add('hidden');
+      els.confirmDialog.setAttribute('aria-hidden', 'true');
+    }
+    const resolve = confirmResolver;
+    confirmResolver = null;
+    if (resolve) resolve(result);
+  }
+
+  function setSyncLegend(texto) {
+    if (!els.syncIndicator) return;
+    els.syncIndicator.title = texto;
+    els.syncIndicator.setAttribute('aria-label', texto);
+  }
+
+  function setLoading(el, on) {
+    if (!el) return;
+    el.classList.toggle('is-loading', !!on);
+  }
+
   function setStatus(el, filled) {
     el.className = filled ? 'status-dot is-on' : 'status-dot';
   }
@@ -223,6 +349,7 @@
   }
 
   async function loadPonto() {
+    setLoading(els.dayView, true);
     try {
       const ponto = await api.getPonto(currentDate);
 
@@ -241,12 +368,15 @@
       }
 
       els.observacao.value = ponto ? ponto.observacao || '' : '';
+      if (els.obsSaved) els.obsSaved.classList.add('opacity-0');
 
       calculateSummary();
       loadMonthSummary();
       renderSugestoesHorarios();
     } catch (e) {
       logError('loadPonto', e);
+    } finally {
+      setLoading(els.dayView, false);
     }
   }
 
@@ -362,7 +492,21 @@
       els.periodoTarde.textContent = '--:-- a --:--';
     }
 
+    updateAutoPreencheBtn();
     loadSaldoAcumulado();
+  }
+
+  function updateAutoPreencheBtn() {
+    if (!els.btnAutoPreenche) return;
+    const completo =
+      !!els.timeEntrada.value &&
+      !!els.timeSaidaAlmoco.value &&
+      !!els.timeVoltaAlmoco.value &&
+      !!els.timeSaida.value;
+    els.btnAutoPreenche.disabled = completo;
+    els.btnAutoPreenche.textContent = completo
+      ? 'Dia completo'
+      : 'Autocomplete (preencher horários vazios)';
   }
 
   function populateMonthSelect(selected) {
@@ -412,6 +556,7 @@
     if (!api || !api.getAllPontosMes || !els.mesSelect) return;
     const ym = els.mesSelect.value;
     if (!ym) return;
+    setLoading(els.mesBody, true);
     try {
       const pontos = await api.getAllPontosMes(ym);
       const jornada = parseJornada();
@@ -512,14 +657,17 @@
               const parts = r.data.split('-');
               const short = parts.length === 3 ? `${parts[2]}/${parts[1]}` : r.data;
               const marca =
-                r.tipo === 'pendente' ? '<span class="text-[9px] text-slate-600 uppercase">pendente</span>' : '';
+                r.tipo === 'pendente'
+                  ? '<span class="text-[9px] text-slate-400 uppercase tracking-wide px-1 py-0.5 rounded bg-amber-500/15">pendente</span>'
+                  : '';
               const botao =
                 r.tipo === 'pendente'
-                  ? `<button class="btnAutoDia justify-self-end text-[10px] px-1.5 py-0.5 rounded bg-indigo-600 hover:bg-indigo-500 active:bg-indigo-600 text-white" data-dia="${r.data}" title="Preencher este dia">Auto</button>`
+                  ? `<button class="btnAutoDia justify-self-end text-[10px] px-1.5 py-0.5 rounded bg-brand-600 hover:bg-brand-500 active:bg-brand-600 text-white" data-dia="${r.data}" title="Preencher este dia">Auto</button>`
                   : '';
               const h = r.h;
               const apont = `${h.entrada || '--'} · ${h.saida_almoco || '--'} · ${h.volta_almoco || '--'} · ${h.saida || '--'}`;
-              return `<div class="mes-row text-sm ${r.tipo === 'pendente' ? 'opacity-60' : ''}">
+              const flash = mesHighlightDias.has(r.data) ? ' mes-row-flash' : '';
+              return `<div class="mes-row text-sm ${r.tipo === 'pendente' ? 'opacity-60' : ''}${flash}" data-dia="${r.data}">
                 <span class="text-slate-300 truncate">${short} ${marca}</span>
                 <span class="text-slate-500 text-xs text-center tabular-nums truncate" title="${apont}">${apont}</span>
                 <span class="text-slate-400 text-right tabular-nums">${minutesToPlainHM(r.work)}</span>
@@ -539,6 +687,8 @@
           (e && e.message ? e.message : String(e)) +
           '</div>';
       console.error('loadMonthSummary error:', e);
+    } finally {
+      setLoading(els.mesBody, false);
     }
   }
 
@@ -607,12 +757,12 @@
   }
 
   function openMonthScreen() {
-    if (els.screenMes) els.screenMes.classList.remove('hidden');
+    openOverlay(els.screenMes);
     loadMonthSummary();
   }
 
   function closeMonthScreen() {
-    if (els.screenMes) els.screenMes.classList.add('hidden');
+    closeOverlay(els.screenMes);
   }
 
   function openConfigScreen() {
@@ -626,7 +776,7 @@
     if (els.feriadoConfigData && !els.feriadoConfigData.value) {
       els.feriadoConfigData.value = currentDate || todayDate;
     }
-    if (els.screenConfig) els.screenConfig.classList.remove('hidden');
+    openOverlay(els.screenConfig);
     atualizarStatusNuvem();
     renderFeriadosConfig();
   }
@@ -638,6 +788,7 @@
     if (els.syncIndicator) {
       els.syncIndicator.classList.remove('hidden', 'text-blue-400', 'text-red-400', 'text-brand-300');
       els.syncIndicator.classList.add('text-brand-300');
+      setSyncLegend('Sincronizando…');
     }
   }
 
@@ -649,6 +800,7 @@
           els.syncIndicator.classList.add('hidden');
           els.syncIndicator.classList.remove('text-blue-400', 'text-red-400', 'text-brand-300');
           els.syncIndicator.classList.add('text-brand-300');
+          setSyncLegend('Sincronizando…');
         }
       }, 600);
     }
@@ -675,10 +827,13 @@
       els.syncIndicator.classList.remove('text-blue-400', 'text-red-400', 'text-brand-300');
       if (phase === 'upload') {
         els.syncIndicator.classList.add('text-blue-400');
+        setSyncLegend('Enviando…');
       } else if (phase === 'download') {
         els.syncIndicator.classList.add('text-red-400');
+        setSyncLegend('Baixando…');
       } else {
         els.syncIndicator.classList.add('text-brand-300');
+        setSyncLegend('Sincronizando…');
       }
     });
   }
@@ -687,11 +842,11 @@
     try {
       const s = await api.cloudStatus();
       if (!s.configurado) {
-        setCloudStatus('Nao configurado', 'text-slate-500');
+        setCloudStatus('Não configurado', 'text-slate-500');
       } else if (s.conectado) {
         setCloudStatus('Conectado. Sincronizando automaticamente.', 'text-emerald-400');
       } else {
-        setCloudStatus('Configurado, mas sem conexao: ' + (s.erro || 'erro desconhecido'), 'text-rose-400');
+        setCloudStatus('Configurado, mas sem conexão: ' + (s.erro || 'erro desconhecido'), 'text-rose-400');
       }
     } catch {
       setCloudStatus('Erro ao consultar o status', 'text-rose-400');
@@ -701,7 +856,7 @@
   async function cloudSalvar() {
     const conn = els.configCloudConn ? els.configCloudConn.value.trim() : '';
     if (!conn) {
-      setCloudStatus('Cole a string de conexao primeiro.', 'text-amber-400');
+      setCloudStatus('Cole a string de conexão primeiro.', 'text-amber-400');
       return;
     }
     setCloudStatus('Conectando...', 'text-slate-400');
@@ -739,9 +894,15 @@
   }
 
   async function cloudRemover() {
+    const ok = await confirmAction('Remover a configuração da nuvem neste dispositivo?', {
+      title: 'Remover nuvem',
+      okLabel: 'Remover',
+    });
+    if (!ok) return;
     await api.cloudRemover();
     if (els.configCloudConn) els.configCloudConn.value = '';
-    setCloudStatus('Nao configurado', 'text-slate-500');
+    setCloudStatus('Não configurado', 'text-slate-500');
+    showToast('Nuvem removida.', 'info');
   }
 
   function readAutoFields() {
@@ -765,7 +926,7 @@
     if (els.configDataInicio) els.configDataInicio.value = configSavedDataInicio;
     if (els.configCloseBehavior) els.configCloseBehavior.value = configSavedClose;
     applyAutoFields(configSavedAuto);
-    if (els.screenConfig) els.screenConfig.classList.add('hidden');
+    closeOverlay(els.screenConfig);
   }
 
   async function saveConfigScreen() {
@@ -792,7 +953,7 @@
       autoPadrao = Object.assign({}, auto);
       configSavedAuto = auto;
       loadSugestoesHorarios();
-      if (els.screenConfig) els.screenConfig.classList.add('hidden');
+      closeOverlay(els.screenConfig);
       loadMonthSummary();
     } catch (e) {
       logError('saveConfigScreen', e);
@@ -803,28 +964,33 @@
     try {
       const res = await api.exportBackup();
       if (res.ok) {
-        alert('Backup exportado com sucesso.');
+        showToast('Backup exportado com sucesso.', 'ok');
       }
     } catch (e) {
       logError('backupExportar', e);
-      alert('Erro ao exportar o backup.');
+      showToast('Erro ao exportar o backup.', 'err');
     }
   }
 
   async function backupImportar() {
+    const ok = await confirmAction(
+      'Importar um backup vai sobrescrever os dados locais. Continuar?',
+      { title: 'Importar backup', okLabel: 'Importar', danger: false },
+    );
+    if (!ok) return;
     try {
       const res = await api.importBackup();
       if (res.ok) {
-        alert('Backup importado com sucesso (' + res.quantidade + ' registros).');
+        showToast('Backup importado (' + res.quantidade + ' registros).', 'ok');
         loadPonto();
         loadMonthSummary();
         loadSugestoesHorarios();
       } else if (res.erro) {
-        alert(res.erro);
+        showToast(res.erro, 'err');
       }
     } catch (e) {
       logError('backupImportar', e);
-      alert('Erro ao importar o backup.');
+      showToast('Erro ao importar o backup.', 'err');
     }
   }
 
@@ -896,25 +1062,35 @@
       }
 
       if (aEnviar.length > 0) {
+        if (els.mesAutoProgress) {
+          els.mesAutoProgress.textContent = 'Preenchendo 0/' + aEnviar.length + '…';
+          els.mesAutoProgress.classList.remove('hidden');
+        }
+        if (els.btnAutoPreencheMes) els.btnAutoPreencheMes.disabled = true;
         await api.savePontosBulk(aEnviar);
-        loadMonthSummary();
-        if (els.mesTabela) {
-          els.mesTabela.innerHTML =
-            '<div class="text-xs text-slate-400 text-center py-4">Autocomplete aplicado a ' +
-            aEnviar.length +
-            ' dia(s).</div>';
+        if (els.mesAutoProgress) {
+          els.mesAutoProgress.textContent = 'Preenchendo ' + aEnviar.length + '/' + aEnviar.length + '…';
         }
+        mesHighlightDias = new Set(aEnviar.map((p) => p.data));
+        clearTimeout(mesHighlightTimer);
+        await loadMonthSummary();
+        showToast('Autocomplete aplicado a ' + aEnviar.length + ' dia(s).', 'ok');
+        mesHighlightTimer = setTimeout(() => {
+          mesHighlightDias = new Set();
+          loadMonthSummary();
+        }, 2500);
       } else {
-        if (els.mesTabela) {
-          els.mesTabela.innerHTML =
-            '<div class="text-xs text-slate-400 text-center py-4">Todos os dias já estão preenchidos.</div>';
-        }
+        showToast('Todos os dias já estão preenchidos.', 'info');
       }
     } catch (e) {
-      const errDiv = els.mesTabela;
-      if (errDiv)
-        errDiv.innerHTML = '<div class="text-xs text-rose-400 text-center py-4">Erro no autocomplete do mês.</div>';
+      showToast('Erro no autocomplete do mês.', 'err');
       console.error('autoPreencherMes error:', e);
+    } finally {
+      if (els.mesAutoProgress) {
+        els.mesAutoProgress.classList.add('hidden');
+        els.mesAutoProgress.textContent = '';
+      }
+      if (els.btnAutoPreencheMes) els.btnAutoPreencheMes.disabled = false;
     }
   }
 
@@ -1074,6 +1250,11 @@
 
   async function removerFeriadoDia() {
     if (!currentFeriado) return;
+    const ok = await confirmAction('Remover este feriado?', {
+      title: 'Remover feriado',
+      okLabel: 'Remover',
+    });
+    if (!ok) return;
     const [, m, d] = currentDate.split('-');
     try {
       if (currentFeriado.tipo === 'recorrente') {
@@ -1083,6 +1264,7 @@
       }
       fecharFeriadoForm();
       await refreshFeriados();
+      showToast('Feriado removido.', 'info');
     } catch (e) {
       logError('removerFeriadoDia', e);
       avisarFeriado(els.feriadoAviso, 'Erro ao remover o feriado.');
@@ -1139,8 +1321,14 @@
         for (const f of recorrentes) {
           const { row, btn } = criarLinhaFeriado(f.nome, `${f.dia}/${f.mes} · todo ano`);
           btn.addEventListener('click', async () => {
+            const ok = await confirmAction('Remover o feriado recorrente "' + f.nome + '"?', {
+              title: 'Remover feriado',
+              okLabel: 'Remover',
+            });
+            if (!ok) return;
             await api.removeFeriadoRecorrente({ mes: f.mes, dia: f.dia });
             await refreshFeriados();
+            showToast('Feriado removido.', 'info');
           });
           els.listaFeriadosRecorrentes.appendChild(row);
         }
@@ -1155,8 +1343,14 @@
         for (const f of unicos) {
           const { row, btn } = criarLinhaFeriado(f.nome, formatDiaMes(f.data));
           btn.addEventListener('click', async () => {
+            const ok = await confirmAction('Remover o feriado "' + f.nome + '"?', {
+              title: 'Remover feriado',
+              okLabel: 'Remover',
+            });
+            if (!ok) return;
             await api.removeFeriado(f.data);
             await refreshFeriados();
+            showToast('Feriado removido.', 'info');
           });
           els.listaFeriadosUnicos.appendChild(row);
         }
@@ -1283,7 +1477,17 @@
     let obsTimer = null;
     els.observacao.addEventListener('input', () => {
       clearTimeout(obsTimer);
-      obsTimer = setTimeout(() => saveCurrentPonto(), 500);
+      if (els.obsSaved) els.obsSaved.classList.add('opacity-0');
+      obsTimer = setTimeout(async () => {
+        await saveCurrentPonto();
+        if (els.obsSaved) {
+          els.obsSaved.classList.remove('opacity-0');
+          clearTimeout(obsSavedTimer);
+          obsSavedTimer = setTimeout(() => {
+            if (els.obsSaved) els.obsSaved.classList.add('opacity-0');
+          }, 1000);
+        }
+      }, 500);
     });
 
     els.jornadaDiaria.addEventListener('change', async () => {
@@ -1305,9 +1509,71 @@
       loadPonto();
     });
 
+    if (els.confirmOk) els.confirmOk.addEventListener('click', () => finishConfirm(true));
+    if (els.confirmCancel) els.confirmCancel.addEventListener('click', () => finishConfirm(false));
+    if (els.confirmDialog) {
+      els.confirmDialog.addEventListener('click', (ev) => {
+        if (ev.target === els.confirmDialog) finishConfirm(false);
+      });
+    }
+
     document.addEventListener('keydown', (e) => {
+      const confirmOpen = els.confirmDialog && !els.confirmDialog.classList.contains('hidden');
+      if (confirmOpen) {
+        if (e.key === 'Escape') {
+          e.preventDefault();
+          finishConfirm(false);
+        } else if (e.key === 'Enter') {
+          e.preventDefault();
+          finishConfirm(true);
+        } else if (e.key === 'Tab') {
+          const focusables = getFocusable(els.confirmDialog);
+          if (focusables.length < 2) return;
+          const first = focusables[0];
+          const last = focusables[focusables.length - 1];
+          if (e.shiftKey && document.activeElement === first) {
+            e.preventDefault();
+            last.focus();
+          } else if (!e.shiftKey && document.activeElement === last) {
+            e.preventDefault();
+            first.focus();
+          }
+        }
+        return;
+      }
+
+      const configOpen = els.screenConfig && !els.screenConfig.classList.contains('hidden');
+      const mesOpen = els.screenMes && !els.screenMes.classList.contains('hidden');
+      const overlay = configOpen ? els.screenConfig : mesOpen ? els.screenMes : null;
+
+      if (e.key === 'Escape' && overlay) {
+        e.preventDefault();
+        if (configOpen) closeConfigScreen();
+        else closeMonthScreen();
+        return;
+      }
+
+      if (overlay && e.key === 'Tab') {
+        const focusables = getFocusable(overlay);
+        if (!focusables.length) return;
+        const first = focusables[0];
+        const last = focusables[focusables.length - 1];
+        if (e.shiftKey && document.activeElement === first) {
+          e.preventDefault();
+          last.focus();
+        } else if (!e.shiftKey && document.activeElement === last) {
+          e.preventDefault();
+          first.focus();
+        } else if (!overlay.contains(document.activeElement)) {
+          e.preventDefault();
+          (e.shiftKey ? last : first).focus();
+        }
+        return;
+      }
+
       const tag = (e.target.tagName || '').toLowerCase();
       if (tag === 'input' || tag === 'textarea' || tag === 'select') return;
+      if (overlay) return;
       if (e.key === 'ArrowLeft') {
         navigateDay(-1);
       } else if (e.key === 'ArrowRight') {
